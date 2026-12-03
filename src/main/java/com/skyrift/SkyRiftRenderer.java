@@ -14,8 +14,10 @@ import org.joml.Matrix4f;
 import java.util.Random;
 
 public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
-    private static final int ARMS = 14;
-    private static final float REACH = 45f;
+    private static final float DOME_R = 150f;
+    private static final int J = 14;
+    private static final int K = 36;
+    private static final float PHI_MAX = 1.35f;
 
     public SkyRiftRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
@@ -40,124 +42,221 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
                 / SkyRiftEntity.FADE_TICKS, 0f, 1f);
         boolean beamOn = t >= SkyRiftEntity.CRACK_TICKS;
         float R = SkyRiftEntity.beamRadius(t) * (1f + 0.04f * Mth.sin(t * 0.9f));
-        float voidR = beamOn ? R * 1.5f : 10f * crack;
-        float reveal = REACH * crack;
+        float voidR = beamOn ? R * 1.6f : 8f * crack;
+        float groundRel = e.groundRel();
         long seed = e.getId() * 7919L + 13L;
         Matrix4f m = ps.last().pose();
 
+        float[][][] g = grid(seed);
+        float phiReveal = PHI_MAX * crack;
+        float[] rr = raggedRadii(seed, voidR, 22);
+        float eye = Mth.clamp((crack - 0.45f) / 0.3f, 0f, 1f);
+        float irisR = voidR * 0.38f;
+
         VertexConsumer dark = buf.getBuffer(RenderType.debugQuads());
-        arms(dark, m, new Random(seed), reveal, fade, false);
-        disc(dark, m, -0.03f, voidR, 32, 0f, 0f, 0f, 0.97f * fade);
+        brokenPanes(dark, m, g, phiReveal, fade, seed);
+        voidDisc(dark, m, -0.03f, rr, 0f, 0f, 0f, 0.97f * fade);
+        if (eye > 0f) disc(dark, m, -0.1f, irisR * 0.45f, 20, 0f, 0f, 0.02f, 0.98f * fade * eye);
+        pieces(dark, m, e.getId(), t, crack, fade, groundRel, voidR, true);
 
         VertexConsumer glow = buf.getBuffer(RenderType.lightning());
-        arms(glow, m, new Random(seed), reveal, fade, true);
-        ring(glow, m, 0f, voidR, voidR + 0.8f, 32, 1f, 1f, 1f, fade);
-        ring(glow, m, 0f, voidR + 0.8f, voidR + 3.5f, 32, 1f, 1f, 1f, 0.2f * fade);
-        shards(glow, m, e.getId(), t, crack, fade);
+        web(glow, m, g, phiReveal, fade);
+        raggedRing(glow, m, rr, fade);
+        if (eye > 0f) ring(glow, m, -0.15f, irisR * 0.45f, irisR, 24, 0.8f, 0.92f, 1f, 0.95f * fade * eye);
+        pieces(glow, m, e.getId(), t, crack, fade, groundRel, voidR, false);
 
         if (beamOn) {
             float botY = (float) (e.frontY(t) - e.getY());
             float[] radii = {0.45f, 0.7f, 1.0f, 1.45f, 2.1f};
             float[] alphas = {1f, 0.55f, 0.3f, 0.15f, 0.07f};
             for (int k = 0; k < radii.length; k++) {
-                cylinder(glow, m, R * radii[k], -0.05f, botY, 28, 1f, 1f, 1f, alphas[k] * fade);
+                cone(glow, m, R * radii[k] * 0.55f, R * radii[k], -0.05f, botY, 28, 1f, 1f, 1f, alphas[k] * fade);
             }
             disc(glow, m, botY + 0.05f, R * 2.6f, 28, 1f, 1f, 1f, 0.45f * fade);
             disc(glow, m, botY + 0.06f, R * 1.5f, 28, 1f, 1f, 1f, 0.9f * fade);
         }
     }
 
-    private void arms(VertexConsumer vc, Matrix4f m, Random rnd, float reveal, float fade, boolean glow) {
-        for (int i = 0; i < ARMS; i++) {
-            float ang = i * Mth.TWO_PI / ARMS + (rnd.nextFloat() - 0.5f) * 0.4f;
-            arm(vc, m, rnd, 0f, 0f, ang, 8, reveal, 2.4f, 0, fade, glow);
+    private float[][][] grid(long seed) {
+        Random rnd = new Random(seed);
+        float[][][] g = new float[J + 1][K][4];
+        for (int j = 0; j <= J; j++) {
+            float p0 = PHI_MAX * (float) Math.pow(j / (float) J, 1.5);
+            float p1 = PHI_MAX * (float) Math.pow(Math.min(j + 1, J) / (float) J, 1.5);
+            float step = Math.max(p1 - p0, PHI_MAX * 0.04f);
+            for (int k = 0; k < K; k++) {
+                float jp = (rnd.nextFloat() - 0.5f) * 0.45f * step;
+                float jt = (rnd.nextFloat() - 0.5f) * 0.5f;
+                float phi = j == 0 ? 0f : p0 + jp;
+                float th = (k + (j == 0 ? 0f : jt)) * Mth.TWO_PI / K;
+                float sp = Mth.sin(phi);
+                g[j][k][0] = DOME_R * sp * Mth.cos(th);
+                g[j][k][1] = -DOME_R + DOME_R * Mth.cos(phi);
+                g[j][k][2] = DOME_R * sp * Mth.sin(th);
+                g[j][k][3] = phi;
+            }
         }
+        return g;
     }
 
-    private void arm(VertexConsumer vc, Matrix4f m, Random rnd, float x, float z, float ang,
-                     int segs, float reveal, float width, int depth, float fade, boolean glow) {
-        float dist = 0f;
-        for (int i = 0; i < segs; i++) {
-            float len = 3f + rnd.nextFloat() * 3f;
-            float na = ang + (rnd.nextFloat() - 0.5f) * 1.1f;
-            float dx = Mth.cos(na), dz = Mth.sin(na);
-            float w = width * (1f - 0.65f * i / segs);
-            float frac = Mth.clamp((reveal - dist) / len, 0f, 1f);
-            if (frac > 0f) {
-                float ex = x + dx * len * frac, ez = z + dz * len * frac;
-                float px = -dz, pz = dx;
-                if (!glow) {
-                    strip(vc, m, x, z, ex, ez, px, pz, -w * 0.5f, w * 0.5f, -0.02f, 0f, 0f, 0f, 0.95f * fade);
-                } else {
-                    float g = 0.35f;
-                    strip(vc, m, x, z, ex, ez, px, pz, w * 0.5f, w * 0.5f + g, 0f, 1f, 1f, 1f, fade);
-                    strip(vc, m, x, z, ex, ez, px, pz, -w * 0.5f - g, -w * 0.5f, 0f, 1f, 1f, 1f, fade);
-                    strip(vc, m, x, z, ex, ez, px, pz, w * 0.5f + g, w * 0.5f + g + 1.6f, 0f, 1f, 1f, 1f, 0.16f * fade);
-                    strip(vc, m, x, z, ex, ez, px, pz, -w * 0.5f - g - 1.6f, -w * 0.5f - g, 0f, 1f, 1f, 1f, 0.16f * fade);
+    private void web(VertexConsumer vc, Matrix4f m, float[][][] g, float phiReveal, float fade) {
+        for (int j = 0; j < J; j++) {
+            for (int k = 0; k < K; k++) {
+                float[] a = g[j][k];
+                float[] b = g[j + 1][k];
+                float[] c = g[j + 1][(k + 1) % K];
+                if (a[3] < phiReveal) {
+                    float f = Mth.clamp((phiReveal - a[3]) / Math.max(1e-4f, b[3] - a[3]), 0f, 1f);
+                    float[] e = lerp(a, b, f);
+                    ribbon(vc, m, a, e, 2.2f, 0.16f * fade);
+                    ribbon(vc, m, a, e, 0.5f, 0.9f * fade);
+                }
+                if (b[3] <= phiReveal) {
+                    ribbon(vc, m, b, c, 2.2f, 0.16f * fade);
+                    ribbon(vc, m, b, c, 0.5f, 0.9f * fade);
                 }
             }
-            if (depth == 0 && i > 0 && rnd.nextFloat() < 0.45f) {
-                float ca = na + (rnd.nextBoolean() ? 1 : -1) * (0.5f + rnd.nextFloat() * 0.7f);
-                arm(vc, m, rnd, x, z, ca, 4, reveal - dist, width * 0.6f, 1, fade, glow);
+        }
+    }
+
+    private void brokenPanes(VertexConsumer vc, Matrix4f m, float[][][] g, float phiReveal, float fade, long seed) {
+        int sb = (int) (seed & 7L);
+        for (int j = 0; j < 4; j++) {
+            for (int k = 0; k < K; k++) {
+                if ((j * 31 + k * 17 + sb) % 3 != 0) continue;
+                float[] a = g[j][k], b = g[j][(k + 1) % K], c = g[j + 1][(k + 1) % K], d = g[j + 1][k];
+                if (c[3] > phiReveal || d[3] > phiReveal) continue;
+                quad(vc, m, 0f, 0f, 0.03f, 0.93f * fade,
+                        a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
             }
-            x += dx * len;
-            z += dz * len;
-            dist += len;
-            ang = na;
         }
     }
 
-    private void shards(VertexConsumer vc, Matrix4f m, int id, float t, float crack, float fade) {
-        if (crack < 0.2f) return;
-        for (int i = 0; i < 50; i++) {
-            Random sr = new Random(id * 31L + i * 101L);
-            float a = sr.nextFloat() * Mth.TWO_PI;
-            float rho = 2f + sr.nextFloat() * 28f;
-            float speed = 0.25f + sr.nextFloat() * 0.5f;
-            float phase = sr.nextFloat() * 80f;
-            float size = 0.5f + sr.nextFloat() * 1.4f;
-            float spin = sr.nextFloat() * Mth.TWO_PI;
-            float life = ((t * speed + phase) % 80f) / 80f;
-            float s = size * Mth.sin(life * Mth.PI) * crack;
-            if (s <= 0.01f) continue;
-            float ang = a + t * 0.01f;
-            float cx = Mth.cos(ang) * rho, cz = Mth.sin(ang) * rho, cy = -life * 70f;
-            octa(vc, m, cx, cy, cz, s, spin + t * 0.1f, 1f, 1f, 1f, 0.9f * fade);
-            octa(vc, m, cx, cy, cz, s * 1.7f, spin + t * 0.1f, 1f, 1f, 1f, 0.15f * fade);
-        }
+    private void ribbon(VertexConsumer vc, Matrix4f m, float[] p, float[] q, float w, float a) {
+        float mx = (p[0] + q[0]) * 0.5f, my = (p[1] + q[1]) * 0.5f + DOME_R, mz = (p[2] + q[2]) * 0.5f;
+        float dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+        float px = my * dz - mz * dy, py = mz * dx - mx * dz, pz = mx * dy - my * dx;
+        float len = Mth.sqrt(px * px + py * py + pz * pz);
+        if (len < 1e-4f) return;
+        float s = w * 0.5f / len;
+        px *= s;
+        py *= s;
+        pz *= s;
+        quad(vc, m, 1f, 1f, 1f, a,
+                p[0] + px, p[1] + py, p[2] + pz,
+                p[0] - px, p[1] - py, p[2] - pz,
+                q[0] - px, q[1] - py, q[2] - pz,
+                q[0] + px, q[1] + py, q[2] + pz);
     }
 
-    private void octa(VertexConsumer vc, Matrix4f m, float cx, float cy, float cz, float s, float rot,
-                      float r, float g, float b, float a) {
-        float c = Mth.cos(rot) * s, sn = Mth.sin(rot) * s;
-        float[][] eq = {{c, -sn}, {sn, c}, {-c, sn}, {-sn, -c}};
-        float top = s * 1.2f, bot = -s * 1.8f;
-        for (int i = 0; i < 4; i++) {
-            int j = (i + 1) % 4;
-            quad(vc, m, r, g, b, a, cx, cy + top, cz, cx + eq[i][0], cy, cz + eq[i][1],
-                    cx + eq[j][0], cy, cz + eq[j][1], cx + eq[j][0], cy, cz + eq[j][1]);
-            quad(vc, m, r, g, b, a, cx, cy + bot, cz, cx + eq[i][0], cy, cz + eq[i][1],
-                    cx + eq[j][0], cy, cz + eq[j][1], cx + eq[j][0], cy, cz + eq[j][1]);
-        }
+    private static float[] lerp(float[] a, float[] b, float f) {
+        return new float[]{a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f,
+                a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f};
     }
 
-    private void strip(VertexConsumer vc, Matrix4f m, float x0, float z0, float x1, float z1,
-                       float px, float pz, float s0, float s1, float y,
-                       float r, float g, float b, float a) {
-        quad(vc, m, r, g, b, a,
-                x0 + px * s0, y, z0 + pz * s0,
-                x0 + px * s1, y, z0 + pz * s1,
-                x1 + px * s1, y, z1 + pz * s1,
-                x1 + px * s0, y, z1 + pz * s0);
+    private float[] raggedRadii(long seed, float rad, int n) {
+        Random rnd = new Random(seed ^ 0x5DEECE66DL);
+        float[] rr = new float[n];
+        for (int i = 0; i < n; i++) rr[i] = rad * (0.72f + rnd.nextFloat() * 0.55f);
+        return rr;
     }
 
-    private void cylinder(VertexConsumer vc, Matrix4f m, float rad, float y0, float y1, int n,
+    private void voidDisc(VertexConsumer vc, Matrix4f m, float y, float[] rr,
                           float r, float g, float b, float a) {
+        int n = rr.length;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            float a0 = i * Mth.TWO_PI / n, a1 = j * Mth.TWO_PI / n;
+            quad(vc, m, r, g, b, a, 0f, y, 0f,
+                    Mth.cos(a0) * rr[i], y, Mth.sin(a0) * rr[i],
+                    Mth.cos(a1) * rr[j], y, Mth.sin(a1) * rr[j],
+                    Mth.cos(a1) * rr[j], y, Mth.sin(a1) * rr[j]);
+        }
+    }
+
+    private void raggedRing(VertexConsumer vc, Matrix4f m, float[] rr, float fade) {
+        int n = rr.length;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            float a0 = i * Mth.TWO_PI / n, a1 = j * Mth.TWO_PI / n;
+            float c0 = Mth.cos(a0), s0 = Mth.sin(a0), c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+            quad(vc, m, 1f, 1f, 1f, fade,
+                    c0 * rr[i], 0f, s0 * rr[i], c0 * (rr[i] + 0.9f), 0f, s0 * (rr[i] + 0.9f),
+                    c1 * (rr[j] + 0.9f), 0f, s1 * (rr[j] + 0.9f), c1 * rr[j], 0f, s1 * rr[j]);
+            quad(vc, m, 1f, 1f, 1f, 0.18f * fade,
+                    c0 * (rr[i] + 0.9f), 0f, s0 * (rr[i] + 0.9f), c0 * (rr[i] + 4f), 0f, s0 * (rr[i] + 4f),
+                    c1 * (rr[j] + 4f), 0f, s1 * (rr[j] + 4f), c1 * (rr[j] + 0.9f), 0f, s1 * (rr[j] + 0.9f));
+        }
+    }
+
+    private void pieces(VertexConsumer vc, Matrix4f m, int id, float t, float crack, float fade,
+                        float groundRel, float voidR, boolean dark) {
+        if (crack < 0.25f) return;
+        int n = dark ? 22 : 16;
+        for (int i = 0; i < n; i++) {
+            Random sr = new Random(id * 131L + i * 977L + (dark ? 7L : 0L));
+            float speed = 0.6f + sr.nextFloat() * 0.8f;
+            float period = 180f;
+            float phase = sr.nextFloat() * period;
+            float life = ((t * speed + phase) % period) / period;
+            float size = dark ? 0.8f + sr.nextFloat() * 2.2f : 3f + sr.nextFloat() * 6f;
+            float j1 = 0.6f + sr.nextFloat() * 0.6f, j2 = 0.6f + sr.nextFloat() * 0.6f;
+            float rx0 = sr.nextFloat() * Mth.TWO_PI, ry0 = sr.nextFloat() * Mth.TWO_PI;
+            float rate = 0.02f + sr.nextFloat() * 0.06f;
+            float th = sr.nextFloat() * Mth.TWO_PI;
+            float sx, sy, sz;
+            if (dark) {
+                float rho = sr.nextFloat() * Math.max(2f, voidR);
+                sx = Mth.cos(th) * rho;
+                sz = Mth.sin(th) * rho;
+                sy = 0f;
+            } else {
+                float phi = 0.25f + sr.nextFloat() * 0.85f;
+                sx = DOME_R * Mth.sin(phi) * Mth.cos(th);
+                sz = DOME_R * Mth.sin(phi) * Mth.sin(th);
+                sy = -DOME_R + DOME_R * Mth.cos(phi);
+            }
+            float cy = sy + life * (groundRel - sy);
+            float vis = Mth.clamp(life * 10f, 0f, 1f) * (1f - Mth.clamp((life - 0.92f) * 12f, 0f, 1f)) * crack;
+            float s = size * vis;
+            if (s < 0.05f) continue;
+            float rx = rx0 + t * rate, ry = ry0 + t * rate * 0.7f;
+            if (dark) {
+                piece(vc, m, sx, cy, sz, s, j1, j2, rx, ry, 0.01f, 0.01f, 0.03f, 0.95f * fade);
+            } else {
+                piece(vc, m, sx, cy, sz, s, j1, j2, rx, ry, 0.65f, 0.85f, 1f, 0.35f * fade);
+                piece(vc, m, sx, cy, sz, s * 1.25f, j1, j2, rx, ry, 1f, 1f, 1f, 0.10f * fade);
+            }
+        }
+    }
+
+    private void piece(VertexConsumer vc, Matrix4f m, float cx, float cy, float cz, float s,
+                       float j1, float j2, float rx, float ry,
+                       float r, float g, float b, float a) {
+        float[] v0 = rot(s * j1, 0f, rx, ry);
+        float[] v1 = rot(-0.6f * s, 0.9f * s * j2, rx, ry);
+        float[] v2 = rot(-0.4f * s * j2, -0.8f * s, rx, ry);
+        quad(vc, m, r, g, b, a,
+                cx + v0[0], cy + v0[1], cz + v0[2],
+                cx + v1[0], cy + v1[1], cz + v1[2],
+                cx + v2[0], cy + v2[1], cz + v2[2],
+                cx + v2[0], cy + v2[1], cz + v2[2]);
+    }
+
+    private static float[] rot(float x, float y, float rx, float ry) {
+        float y1 = y * Mth.cos(rx), z1 = y * Mth.sin(rx);
+        return new float[]{x * Mth.cos(ry) + z1 * Mth.sin(ry), y1, -x * Mth.sin(ry) + z1 * Mth.cos(ry)};
+    }
+
+    private void cone(VertexConsumer vc, Matrix4f m, float rTop, float rBot, float y0, float y1, int n,
+                      float r, float g, float b, float a) {
         for (int i = 0; i < n; i++) {
             float a0 = i * Mth.TWO_PI / n, a1 = (i + 1) * Mth.TWO_PI / n;
-            float x0 = Mth.cos(a0) * rad, z0 = Mth.sin(a0) * rad;
-            float x1 = Mth.cos(a1) * rad, z1 = Mth.sin(a1) * rad;
-            quad(vc, m, r, g, b, a, x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0);
+            quad(vc, m, r, g, b, a,
+                    Mth.cos(a0) * rTop, y0, Mth.sin(a0) * rTop,
+                    Mth.cos(a1) * rTop, y0, Mth.sin(a1) * rTop,
+                    Mth.cos(a1) * rBot, y1, Mth.sin(a1) * rBot,
+                    Mth.cos(a0) * rBot, y1, Mth.sin(a0) * rBot);
         }
     }
 
