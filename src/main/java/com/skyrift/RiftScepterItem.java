@@ -27,7 +27,7 @@ public class RiftScepterItem extends Item {
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         Vec3 target = hit.getType() == HitResult.Type.MISS ? end : hit.getLocation();
 
-        double riftY = Math.min(target.y + 70, level.getMaxBuildHeight() - 2);
+        double riftY = Math.min(target.y + 150, level.getMaxBuildHeight() - 2);
         SkyRiftEntity rift = new SkyRiftEntity(SkyRiftMod.SKY_RIFT.get(), level);
         rift.setPos(target.x, riftY, target.z);
         level.addFreshEntity(rift);
