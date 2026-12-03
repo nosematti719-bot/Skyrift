@@ -65,7 +65,7 @@ public class SkyRiftEntity extends Entity {
 
     private static float craterRadius(int y, int groundY, int minY) {
         float frac = Mth.clamp((y - minY) / (float) Math.max(1, groundY - minY), 0f, 1f);
-        return 8f + 12f * frac;
+                return 10f + 18f * frac;
     }
 
     @Override
