@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="skyrift"
+version="1.0.0"
+displayName="Sky Rift"
+description='O ceu se parte e um raio branco destroi tudo ate a bedrock.'
+
+[[dependencies.skyrift]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.skyrift]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.21)"
+ordering="NONE"
+side="BOTH"
