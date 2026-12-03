@@ -1,9 +1,14 @@
 package com.skyrift;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -14,14 +19,18 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.network.NetworkHooks;
 
 public class SkyRiftEntity extends Entity {
-    public static final int CRACK_TICKS = 100;
+    public static final int CRACK_TICKS = 120;
     public static final int BEAM_TICKS = 140;
-    public static final int FADE_TICKS = 40;
+    public static final int FADE_TICKS = 80;
     public static final int TOTAL_TICKS = CRACK_TICKS + BEAM_TICKS + FADE_TICKS;
+
+    private static final EntityDataAccessor<Integer> GROUND_Y =
+            SynchedEntityData.defineId(SkyRiftEntity.class, EntityDataSerializers.INT);
 
     private int lastY = Integer.MIN_VALUE;
 
@@ -37,16 +46,26 @@ public class SkyRiftEntity extends Entity {
 
     public static float ease(float p) {
         float q = 1f - p;
-        return 1f - q * q;
+        return 1f - q * q * q;
     }
 
     public static float beamRadius(float t) {
-        return 6f + 6f * beamProgress(t);
+        return 8f + 6f * beamProgress(t);
     }
 
     public double frontY(float t) {
         double minY = level().getMinBuildHeight();
         return getY() + (minY - getY()) * ease(beamProgress(t));
+    }
+
+    public float groundRel() {
+        int g = entityData.get(GROUND_Y);
+        return g == Integer.MIN_VALUE ? -150f : (float) (g - getY());
+    }
+
+    private static float craterRadius(int y, int groundY, int minY) {
+        float frac = Mth.clamp((y - minY) / (float) Math.max(1, groundY - minY), 0f, 1f);
+        return 8f + 12f * frac;
     }
 
     @Override
@@ -57,6 +76,8 @@ public class SkyRiftEntity extends Entity {
 
         int t = tickCount;
         if (t == 1) {
+            entityData.set(GROUND_Y, level.getHeight(Heightmap.Types.WORLD_SURFACE,
+                    Mth.floor(getX()), Mth.floor(getZ())));
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.WITHER_SPAWN, SoundSource.HOSTILE, 8f, 0.5f);
         }
         if (t < CRACK_TICKS && t % 6 == 0) {
@@ -68,26 +89,30 @@ public class SkyRiftEntity extends Entity {
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 12f, 0.4f);
         }
         if (t >= CRACK_TICKS && t <= CRACK_TICKS + BEAM_TICKS) fireBeam(level, t);
+        if (t == CRACK_TICKS + BEAM_TICKS + 1) spawnSkyShards(level);
         if (t >= TOTAL_TICKS) discard();
     }
 
     private void fireBeam(Level level, int t) {
         int minY = level.getMinBuildHeight();
         int maxY = level.getMaxBuildHeight();
+        int groundY = entityData.get(GROUND_Y);
+        if (groundY == Integer.MIN_VALUE) groundY = Mth.floor(getY()) - 100;
         int newY = Math.max(minY, Mth.floor(frontY(t)));
         if (lastY == Integer.MIN_VALUE) lastY = Mth.floor(getY());
 
-        float radius = beamRadius(t);
-        int r = Mth.ceil(radius);
         int cx = Mth.floor(getX());
         int cz = Mth.floor(getZ());
         BlockState air = Blocks.AIR.defaultBlockState();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
         for (int y = Math.min(lastY, maxY - 1); y >= newY; y--) {
+            float radius = craterRadius(y, groundY, minY);
+            int r = Mth.ceil(radius);
+            float r2 = radius * radius;
             for (int dx = -r; dx <= r; dx++) {
                 for (int dz = -r; dz <= r; dz++) {
-                    if (dx * dx + dz * dz > radius * radius) continue;
+                    if (dx * dx + dz * dz > r2) continue;
                     pos.set(cx + dx, y, cz + dz);
                     if (!level.isLoaded(pos)) continue;
                     if (level.getBlockState(pos).isAir()) continue;
@@ -96,20 +121,83 @@ public class SkyRiftEntity extends Entity {
             }
         }
 
-        AABB box = new AABB(getX() - radius - 1, newY - 2, getZ() - radius - 1,
-                getX() + radius + 1, lastY + 2, getZ() + radius + 1);
+        float er = craterRadius(newY, groundY, minY);
+        AABB box = new AABB(getX() - er - 1, newY - 2, getZ() - er - 1,
+                getX() + er + 1, lastY + 2, getZ() + er + 1);
         for (Entity e : level.getEntities(this, box)) {
             if (e instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
             double dx = e.getX() - getX();
             double dz = e.getZ() - getZ();
-            if (dx * dx + dz * dz > (radius + 1) * (radius + 1)) continue;
+            if (dx * dx + dz * dz > (er + 1) * (er + 1)) continue;
             if (e instanceof LivingEntity le) le.hurt(level.damageSources().genericKill(), Float.MAX_VALUE);
             else e.discard();
         }
         lastY = newY - 1;
+
+        if (level instanceof ServerLevel sl && t > CRACK_TICKS + 15 && t < CRACK_TICKS + 110) {
+            if (t % 2 == 0) {
+                sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, getX(), groundY + 1, getZ(),
+                        25, 14, 1.0, 14, 0.03);
+            }
+            if (t % 8 == 0) {
+                sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
+                        getX() + (random.nextDouble() - 0.5) * 30, groundY + 1,
+                        getZ() + (random.nextDouble() - 0.5) * 30, 1, 0, 0, 0, 0);
+            }
+        }
     }
 
-    @Override protected void defineSynchedData() {}
+    private void spawnSkyShards(Level level) {
+        int cx = Mth.floor(getX());
+        int cz = Mth.floor(getZ());
+        int minY = level.getMinBuildHeight();
+        int maxY = level.getMaxBuildHeight();
+        BlockState glass = Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState();
+        BlockState clear = Blocks.GLASS.defaultBlockState();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+        for (int n = 0; n < 12; n++) {
+            double ang = random.nextDouble() * Math.PI * 2;
+            double dist = 26 + random.nextDouble() * 30;
+            int bx = cx + (int) (Math.cos(ang) * dist);
+            int bz = cz + (int) (Math.sin(ang) * dist);
+            pos.set(bx, 0, bz);
+            if (!level.isLoaded(pos)) continue;
+            int by = level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 2;
+
+            double ha = random.nextDouble() * Math.PI * 2;
+            double lenA = 6 + random.nextDouble() * 8;
+            double lenB = 8 + random.nextDouble() * 12;
+            double ax = Math.cos(ha) * lenA, az = Math.sin(ha) * lenA;
+            double la = random.nextDouble() * Math.PI * 2;
+            double lx = Math.cos(la) * lenB * 0.35, lz = Math.sin(la) * lenB * 0.35;
+            int na = (int) Math.ceil(lenA * 2);
+            int nb = (int) Math.ceil(lenB * 2);
+
+            for (int i = 0; i <= na; i++) {
+                for (int j = 0; j <= nb; j++) {
+                    double u = (double) i / na, v = (double) j / nb;
+                    if (u + v > 1.0) continue;
+                    int x = bx + (int) Math.round(ax * u + lx * v);
+                    int y = by + (int) Math.round(lenB * v);
+                    int z = bz + (int) Math.round(az * u + lz * v);
+                    if (y < minY || y >= maxY) continue;
+                    pos.set(x, y, z);
+                    if (!level.isLoaded(pos)) continue;
+                    BlockState cur = level.getBlockState(pos);
+                    if (cur.isAir() || cur.canBeReplaced()) {
+                        level.setBlock(pos, (i + j) % 7 == 0 ? clear : glass, 2 | 16);
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        this.entityData.define(GROUND_Y, Integer.MIN_VALUE);
+    }
+
     @Override protected void readAdditionalSaveData(CompoundTag tag) {}
     @Override protected void addAdditionalSaveData(CompoundTag tag) {}
 
@@ -122,4 +210,4 @@ public class SkyRiftEntity extends Entity {
     public boolean shouldRenderAtSqrDistance(double d) {
         return true;
     }
-                            }
+            }
