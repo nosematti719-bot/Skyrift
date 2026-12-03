@@ -65,7 +65,7 @@ public class SkyRiftEntity extends Entity {
 
     private static float craterRadius(int y, int groundY, int minY) {
         float frac = Mth.clamp((y - minY) / (float) Math.max(1, groundY - minY), 0f, 1f);
-                return 10f + 18f * frac;
+        return 10f + 18f * frac;
     }
 
     @Override
@@ -110,104 +110,4 @@ public class SkyRiftEntity extends Entity {
             float radius = craterRadius(y, groundY, minY);
             int r = Mth.ceil(radius);
             float r2 = radius * radius;
-            for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    if (dx * dx + dz * dz > r2) continue;
-                    pos.set(cx + dx, y, cz + dz);
-                    if (!level.isLoaded(pos)) continue;
-                    if (level.getBlockState(pos).isAir()) continue;
-                    level.setBlock(pos, air, 2 | 16);
-                }
-            }
-        }
-
-        float er = craterRadius(newY, groundY, minY);
-        AABB box = new AABB(getX() - er - 1, newY - 2, getZ() - er - 1,
-                getX() + er + 1, lastY + 2, getZ() + er + 1);
-        for (Entity e : level.getEntities(this, box)) {
-            if (e instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
-            double dx = e.getX() - getX();
-            double dz = e.getZ() - getZ();
-            if (dx * dx + dz * dz > (er + 1) * (er + 1)) continue;
-            if (e instanceof LivingEntity le) le.hurt(level.damageSources().genericKill(), Float.MAX_VALUE);
-            else e.discard();
-        }
-        lastY = newY - 1;
-
-        if (level instanceof ServerLevel sl && t > CRACK_TICKS + 15 && t < CRACK_TICKS + 110) {
-            if (t % 2 == 0) {
-                sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, getX(), groundY + 1, getZ(),
-                        25, 14, 1.0, 14, 0.03);
-            }
-            if (t % 8 == 0) {
-                sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
-                        getX() + (random.nextDouble() - 0.5) * 30, groundY + 1,
-                        getZ() + (random.nextDouble() - 0.5) * 30, 1, 0, 0, 0, 0);
-            }
-        }
-    }
-
-    private void spawnSkyShards(Level level) {
-        int cx = Mth.floor(getX());
-        int cz = Mth.floor(getZ());
-        int minY = level.getMinBuildHeight();
-        int maxY = level.getMaxBuildHeight();
-        BlockState glass = Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState();
-        BlockState clear = Blocks.GLASS.defaultBlockState();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-
-        for (int n = 0; n < 12; n++) {
-            double ang = random.nextDouble() * Math.PI * 2;
-            double dist = 26 + random.nextDouble() * 30;
-            int bx = cx + (int) (Math.cos(ang) * dist);
-            int bz = cz + (int) (Math.sin(ang) * dist);
-            pos.set(bx, 0, bz);
-            if (!level.isLoaded(pos)) continue;
-            int by = level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 2;
-
-            double ha = random.nextDouble() * Math.PI * 2;
-            double lenA = 6 + random.nextDouble() * 8;
-            double lenB = 8 + random.nextDouble() * 12;
-            double ax = Math.cos(ha) * lenA, az = Math.sin(ha) * lenA;
-            double la = random.nextDouble() * Math.PI * 2;
-            double lx = Math.cos(la) * lenB * 0.35, lz = Math.sin(la) * lenB * 0.35;
-            int na = (int) Math.ceil(lenA * 2);
-            int nb = (int) Math.ceil(lenB * 2);
-
-            for (int i = 0; i <= na; i++) {
-                for (int j = 0; j <= nb; j++) {
-                    double u = (double) i / na, v = (double) j / nb;
-                    if (u + v > 1.0) continue;
-                    int x = bx + (int) Math.round(ax * u + lx * v);
-                    int y = by + (int) Math.round(lenB * v);
-                    int z = bz + (int) Math.round(az * u + lz * v);
-                    if (y < minY || y >= maxY) continue;
-                    pos.set(x, y, z);
-                    if (!level.isLoaded(pos)) continue;
-                    BlockState cur = level.getBlockState(pos);
-                    if (cur.isAir() || cur.canBeReplaced()) {
-                        level.setBlock(pos, (i + j) % 7 == 0 ? clear : glass, 2 | 16);
-                    }
-                }
-            }
-        }
-    }
-
-    @Override
-    protected void defineSynchedData() {
-        this.entityData.define(GROUND_Y, Integer.MIN_VALUE);
-    }
-
-    @Override protected void readAdditionalSaveData(CompoundTag tag) {}
-    @Override protected void addAdditionalSaveData(CompoundTag tag) {}
-
-    @Override
-    public Packet<ClientGamePacketListener> getAddEntityPacket() {
-        return NetworkHooks.getEntitySpawningPacket(this);
-    }
-
-    @Override
-    public boolean shouldRenderAtSqrDistance(double d) {
-        return true;
-    }
-            }
+            for (int dx = -r; dx <= r; dx
