@@ -50,7 +50,7 @@ public class SkyRiftEntity extends Entity {
     }
 
     public static float beamRadius(float t) {
-        return 8f + 6f * beamProgress(t);
+        return 14f + 10f * beamProgress(t);
     }
 
     public double frontY(float t) {
@@ -60,12 +60,12 @@ public class SkyRiftEntity extends Entity {
 
     public float groundRel() {
         int g = entityData.get(GROUND_Y);
-        return g == Integer.MIN_VALUE ? -150f : (float) (g - getY());
+        return g == Integer.MIN_VALUE ? -220f : (float) (g - getY());
     }
 
     private static float craterRadius(int y, int groundY, int minY) {
         float frac = Mth.clamp((y - minY) / (float) Math.max(1, groundY - minY), 0f, 1f);
-        return 10f + 18f * frac;
+        return 14f + 18f * frac;
     }
 
     @Override
@@ -89,7 +89,7 @@ public class SkyRiftEntity extends Entity {
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 12f, 0.4f);
         }
         if (t >= CRACK_TICKS && t <= CRACK_TICKS + BEAM_TICKS) fireBeam(level, t);
-        if (t == CRACK_TICKS + BEAM_TICKS + 1) spawnSkyShards(level);
+        if (t >= CRACK_TICKS + 10 && t <= CRACK_TICKS + 130 && t % 6 == 0) spawnSkyShard(level);
         if (t >= TOTAL_TICKS) discard();
     }
 
@@ -137,7 +137,7 @@ public class SkyRiftEntity extends Entity {
         if (level instanceof ServerLevel sl && t > CRACK_TICKS + 15 && t < CRACK_TICKS + 110) {
             if (t % 2 == 0) {
                 sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, getX(), groundY + 1, getZ(),
-                        40, 22, 1.5, 22, 0.04);
+                        60, 34, 2.0, 34, 0.05);
             }
             if (t % 8 == 0) {
                 sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
@@ -147,50 +147,55 @@ public class SkyRiftEntity extends Entity {
         }
     }
 
-    private void spawnSkyShards(Level level) {
+    /** Um pedaço do céu caído: painel triangular de lã azul cravado no chão. */
+    private void spawnSkyShard(Level level) {
         int cx = Mth.floor(getX());
         int cz = Mth.floor(getZ());
         int minY = level.getMinBuildHeight();
         int maxY = level.getMaxBuildHeight();
-        BlockState glass = Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState();
-        BlockState clear = Blocks.GLASS.defaultBlockState();
+        BlockState blue = Blocks.LIGHT_BLUE_WOOL.defaultBlockState();
+        BlockState white = Blocks.WHITE_WOOL.defaultBlockState();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-        for (int n = 0; n < 12; n++) {
-            double ang = random.nextDouble() * Math.PI * 2;
-            double dist = 26 + random.nextDouble() * 30;
-            int bx = cx + (int) (Math.cos(ang) * dist);
-            int bz = cz + (int) (Math.sin(ang) * dist);
-            pos.set(bx, 0, bz);
-            if (!level.isLoaded(pos)) continue;
-            int by = level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 2;
+        double ang = random.nextDouble() * Math.PI * 2;
+        double dist = 40 + random.nextDouble() * 70;
+        int bx = cx + (int) (Math.cos(ang) * dist);
+        int bz = cz + (int) (Math.sin(ang) * dist);
+        pos.set(bx, 0, bz);
+        if (!level.isLoaded(pos)) return;
+        int by = level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 3;
 
-            double ha = random.nextDouble() * Math.PI * 2;
-            double lenA = 6 + random.nextDouble() * 8;
-            double lenB = 8 + random.nextDouble() * 12;
-            double ax = Math.cos(ha) * lenA, az = Math.sin(ha) * lenA;
-            double la = random.nextDouble() * Math.PI * 2;
-            double lx = Math.cos(la) * lenB * 0.35, lz = Math.sin(la) * lenB * 0.35;
-            int na = (int) Math.ceil(lenA * 2);
-            int nb = (int) Math.ceil(lenB * 2);
+        double ha = random.nextDouble() * Math.PI * 2;
+        double lenA = 12 + random.nextDouble() * 18;
+        double lenB = 16 + random.nextDouble() * 24;
+        double ax = Math.cos(ha) * lenA, az = Math.sin(ha) * lenA;
+        double la = random.nextDouble() * Math.PI * 2;
+        double lx = Math.cos(la) * lenB * 0.35, lz = Math.sin(la) * lenB * 0.35;
+        int na = (int) Math.ceil(lenA * 2);
+        int nb = (int) Math.ceil(lenB * 2);
 
-            for (int i = 0; i <= na; i++) {
-                for (int j = 0; j <= nb; j++) {
-                    double u = (double) i / na, v = (double) j / nb;
-                    if (u + v > 1.0) continue;
-                    int x = bx + (int) Math.round(ax * u + lx * v);
-                    int y = by + (int) Math.round(lenB * v);
-                    int z = bz + (int) Math.round(az * u + lz * v);
-                    if (y < minY || y >= maxY) continue;
-                    pos.set(x, y, z);
-                    if (!level.isLoaded(pos)) continue;
-                    BlockState cur = level.getBlockState(pos);
-                    if (cur.isAir() || cur.canBeReplaced()) {
-                        level.setBlock(pos, (i + j) % 7 == 0 ? clear : glass, 2 | 16);
-                    }
-                }
+        for (int i = 0; i <= na; i++) {
+            for (int j = 0; j <= nb; j++) {
+                double u = (double) i / na, v = (double) j / nb;
+                if (u + v > 1.0) continue;
+                int x = bx + (int) Math.round(ax * u + lx * v);
+                int y = by + (int) Math.round(lenB * v);
+                int z = bz + (int) Math.round(az * u + lz * v);
+                BlockState st = (i * 7 + j * 3) % 11 == 0 ? white : blue;
+                putBlock(level, pos, x, y, z, st, minY, maxY);
+                putBlock(level, pos, x + 1, y, z, st, minY, maxY);
+                putBlock(level, pos, x, y, z + 1, st, minY, maxY);
             }
         }
+    }
+
+    private void putBlock(Level level, BlockPos.MutableBlockPos pos, int x, int y, int z,
+                          BlockState st, int minY, int maxY) {
+        if (y < minY || y >= maxY) return;
+        pos.set(x, y, z);
+        if (!level.isLoaded(pos)) return;
+        BlockState cur = level.getBlockState(pos);
+        if (cur.isAir() || cur.canBeReplaced()) level.setBlock(pos, st, 2 | 16);
     }
 
     @Override
@@ -210,4 +215,4 @@ public class SkyRiftEntity extends Entity {
     public boolean shouldRenderAtSqrDistance(double d) {
         return true;
     }
-    }
+}
