@@ -2,6 +2,7 @@ package com.skyrift;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -9,6 +10,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.Random;
@@ -17,10 +19,10 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
     // true = raio branco (versão antiga); false = tentáculo escuro como no vídeo
     private static final boolean WHITE_BEAM = false;
 
-    private static final float DOME_R = 150f;
-    private static final int J = 14;
-    private static final int K = 36;
-    private static final float PHI_MAX = 1.35f;
+    private static final float DOME_R = 400f;
+    private static final int J = 16;
+    private static final int K = 40;
+    private static final float PHI_MAX = 1.2f;
 
     public SkyRiftRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
@@ -45,10 +47,16 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
                 / SkyRiftEntity.FADE_TICKS, 0f, 1f);
         boolean beamOn = t >= SkyRiftEntity.CRACK_TICKS;
         float R = SkyRiftEntity.beamRadius(t) * (1f + 0.04f * Mth.sin(t * 0.9f));
-        float voidR = beamOn ? R * 1.6f : 8f * crack;
+        float voidR = beamOn ? R * 1.6f : 14f * crack;
         float groundRel = e.groundRel();
         long seed = e.getId() * 7919L + 13L;
         Matrix4f m = ps.last().pose();
+
+        float[] sky = {0.47f, 0.65f, 1.0f};
+        if (e.level() instanceof ClientLevel cl) {
+            Vec3 c = cl.getSkyColor(e.position(), pt);
+            sky = new float[]{(float) c.x, (float) c.y, (float) c.z};
+        }
 
         float[][][] g = grid(seed);
         float phiReveal = PHI_MAX * crack;
@@ -60,7 +68,7 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
         float eyeA = fade * eyeAppear * eyeOut;
 
         VertexConsumer dark = buf.getBuffer(RenderType.debugQuads());
-        brokenPanes(dark, m, g, phiReveal, fade, seed);
+        brokenPanes(dark, m, g, phiReveal, fade, seed, sky);
         voidDisc(dark, m, -0.03f, rr, 0.01f, 0.01f, 0.03f, 0.97f * fade);
         if (eyeA > 0.01f) eye(dark, m, voidR * 0.5f, open, eyeA);
         if (beamOn && !WHITE_BEAM) {
@@ -68,13 +76,13 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
             float tFade = 1f - Mth.clamp((t - SkyRiftEntity.CRACK_TICKS - SkyRiftEntity.BEAM_TICKS) / 25f, 0f, 1f);
             tentacle(dark, m, t, botY, R * 0.6f, tFade, seed);
         }
-        pieces(dark, m, e.getId(), t, crack, fade, groundRel, voidR, true);
+        pieces(dark, m, e.getId(), t, crack, fade, groundRel, voidR, true, sky);
 
         VertexConsumer glow = buf.getBuffer(RenderType.lightning());
         panes(glow, m, g, phiReveal, fade);
         web(glow, m, g, phiReveal, fade, seed);
         raggedRing(glow, m, rr, fade);
-        pieces(glow, m, e.getId(), t, crack, fade, groundRel, voidR, false);
+        pieces(glow, m, e.getId(), t, crack, fade, groundRel, voidR, false, sky);
 
         if (beamOn && WHITE_BEAM) {
             float botY = (float) (e.frontY(t) - e.getY());
@@ -114,17 +122,17 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
 
     private void tentacle(VertexConsumer vc, Matrix4f m, float t, float botY, float rad, float alpha, long seed) {
         if (alpha <= 0.01f) return;
-        int seg = Math.max(8, (int) (-botY / 5f));
-        int slices = 18;
+        int seg = Math.max(8, (int) (-botY / 8f));
+        int slices = 22;
         float[] cxs = new float[seg + 1], czs = new float[seg + 1], rs = new float[seg + 1];
         for (int i = 0; i <= seg; i++) {
             float y = botY * i / seg;
             float d = -y;
-            float sf = Mth.clamp(d / 70f, 0f, 1f);
-            cxs[i] = sf * 5.5f * Mth.sin(y * 0.05f + t * 0.07f);
-            czs[i] = sf * 5.5f * Mth.cos(y * 0.043f + t * 0.06f);
-            float r = rad * (0.55f + 0.45f * Mth.clamp(d / 25f, 0f, 1f)) * (1f + 0.18f * Mth.sin(y * 0.11f - t * 0.12f));
-            r *= Mth.clamp((y - botY) / 14f, 0.15f, 1f);
+            float sf = Mth.clamp(d / 110f, 0f, 1f);
+            cxs[i] = sf * 9f * Mth.sin(y * 0.05f + t * 0.07f);
+            czs[i] = sf * 9f * Mth.cos(y * 0.043f + t * 0.06f);
+            float r = rad * (0.55f + 0.45f * Mth.clamp(d / 40f, 0f, 1f)) * (1f + 0.18f * Mth.sin(y * 0.11f - t * 0.12f));
+            r *= Mth.clamp((y - botY) / 24f, 0.15f, 1f);
             rs[i] = r;
         }
         int sb = (int) (seed & 255L);
@@ -196,12 +204,12 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
                 if (a[3] < phiReveal) {
                     float f = Mth.clamp((phiReveal - a[3]) / Math.max(1e-4f, b[3] - a[3]), 0f, 1f);
                     float[] e = lerp(a, b, f);
-                    ribbon(vc, m, a, e, 1.4f, 0.12f * fade);
-                    ribbon(vc, m, a, e, 0.35f, 0.95f * fade);
+                    ribbon(vc, m, a, e, 2.8f, 0.12f * fade);
+                    ribbon(vc, m, a, e, 0.7f, 0.95f * fade);
                 }
                 if (b[3] <= phiReveal && hash(j * 977 + k * 131 + sb) > 0.15f) {
-                    ribbon(vc, m, b, c, 1.4f, 0.12f * fade);
-                    ribbon(vc, m, b, c, 0.35f, 0.95f * fade);
+                    ribbon(vc, m, b, c, 2.8f, 0.12f * fade);
+                    ribbon(vc, m, b, c, 0.7f, 0.95f * fade);
                 }
             }
         }
@@ -219,14 +227,14 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
         }
     }
 
-    private void brokenPanes(VertexConsumer vc, Matrix4f m, float[][][] g, float phiReveal, float fade, long seed) {
+    private void brokenPanes(VertexConsumer vc, Matrix4f m, float[][][] g, float phiReveal, float fade, long seed, float[] sky) {
         int sb = (int) (seed & 255L);
         for (int j = 2; j < 7; j++) {
             for (int k = 0; k < K; k++) {
                 if (hash(j * 53 + k * 29 + sb) > 0.4f) continue;
                 float[] a = g[j][k], b = g[j][(k + 1) % K], c = g[j + 1][(k + 1) % K], d = g[j + 1][k];
                 if (c[3] > phiReveal || d[3] > phiReveal) continue;
-                quad(vc, m, 0.02f, 0.02f, 0.06f, 0.93f * fade,
+                quad(vc, m, sky[0] * 0.55f, sky[1] * 0.55f, sky[2] * 0.6f, 0.93f * fade,
                         a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
             }
         }
@@ -287,28 +295,28 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
     }
 
     private void pieces(VertexConsumer vc, Matrix4f m, int id, float t, float crack, float fade,
-                        float groundRel, float voidR, boolean dark) {
+                        float groundRel, float voidR, boolean opaque, float[] sky) {
         if (crack < 0.25f) return;
-        int n = dark ? 14 : 16;
+        int n = opaque ? 18 : 16;
         for (int i = 0; i < n; i++) {
-            Random sr = new Random(id * 131L + i * 977L + (dark ? 7L : 0L));
+            Random sr = new Random(id * 131L + i * 977L + (opaque ? 7L : 0L));
             float speed = 0.6f + sr.nextFloat() * 0.8f;
-            float period = 180f;
+            float period = 260f;
             float phase = sr.nextFloat() * period;
             float life = ((t * speed + phase) % period) / period;
-            float size = dark ? 1.5f + sr.nextFloat() * 3.5f : 3f + sr.nextFloat() * 6f;
+            float size = opaque ? 5f + sr.nextFloat() * 9f : 6f + sr.nextFloat() * 12f;
             float j1 = 0.6f + sr.nextFloat() * 0.6f, j2 = 0.6f + sr.nextFloat() * 0.6f;
             float rx0 = sr.nextFloat() * Mth.TWO_PI, ry0 = sr.nextFloat() * Mth.TWO_PI;
-            float rate = 0.02f + sr.nextFloat() * 0.06f;
+            float rate = 0.015f + sr.nextFloat() * 0.04f;
             float th = sr.nextFloat() * Mth.TWO_PI;
+            float rho = sr.nextFloat() * Math.max(2f, voidR);
+            float phi = 0.2f + sr.nextFloat() * 0.8f;
             float sx, sy, sz;
-            if (dark) {
-                float rho = sr.nextFloat() * Math.max(2f, voidR);
+            if (opaque && i % 3 == 0) {
                 sx = Mth.cos(th) * rho;
                 sz = Mth.sin(th) * rho;
                 sy = 0f;
             } else {
-                float phi = 0.25f + sr.nextFloat() * 0.85f;
                 sx = DOME_R * Mth.sin(phi) * Mth.cos(th);
                 sz = DOME_R * Mth.sin(phi) * Mth.sin(th);
                 sy = -DOME_R + DOME_R * Mth.cos(phi);
@@ -318,11 +326,11 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
             float s = size * vis;
             if (s < 0.05f) continue;
             float rx = rx0 + t * rate, ry = ry0 + t * rate * 0.7f;
-            if (dark) {
-                piece(vc, m, sx, cy, sz, s, j1, j2, rx, ry, 0.02f, 0.02f, 0.06f, 0.95f * fade);
+            if (opaque) {
+                piece(vc, m, sx, cy, sz, s, j1, j2, rx, ry, sky[0], sky[1], sky[2], 0.97f * fade);
             } else {
-                piece(vc, m, sx, cy, sz, s, j1, j2, rx, ry, 0.65f, 0.85f, 1f, 0.35f * fade);
-                piece(vc, m, sx, cy, sz, s * 1.25f, j1, j2, rx, ry, 1f, 1f, 1f, 0.10f * fade);
+                piece(vc, m, sx, cy, sz, s, j1, j2, rx, ry, 0.65f, 0.85f, 1f, 0.30f * fade);
+                piece(vc, m, sx, cy, sz, s * 1.12f, j1, j2, rx, ry, 1f, 1f, 1f, 0.10f * fade);
             }
         }
     }
@@ -377,4 +385,4 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
                       float r, float g, float b, float a) {
         vc.vertex(m, x, y, z).color(r, g, b, a).endVertex();
     }
-            }
+                    }
