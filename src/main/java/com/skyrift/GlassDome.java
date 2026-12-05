@@ -24,8 +24,8 @@ public class GlassDome {
             float p1 = PHI_MAX * (float) Math.pow(Math.min(j + 1, J) / (float) J, 1.5);
             float step = Math.max(p1 - p0, PHI_MAX * 0.04f);
             for (int k = 0; k < K; k++) {
-                float jp = (rnd.nextFloat() - 0.5f) * 0.6f * step;
-                float jt = (rnd.nextFloat() - 0.5f) * 0.8f;
+                float jp = (rnd.nextFloat() - 0.5f) * 0.9f * step;
+                float jt = (rnd.nextFloat() - 0.5f) * 0.9f;
                 float phi = j == 0 ? 0f : p0 + jp;
                 float th = (k + (j == 0 ? 0f : jt)) * Mth.TWO_PI / K;
                 float sp = Mth.sin(phi);
@@ -38,6 +38,11 @@ public class GlassDome {
         return g;
     }
 
+    private static int radialMax(int k, int sb) {
+        if (hash(k * 71 + sb) < 0.4f) return 4 + (int) (hash(k * 13 + sb) * (J - 4));
+        return J;
+    }
+
     public static void web(VertexConsumer vc, Matrix4f m, float[][][] g, float phiReveal, float fade, long seed, float t) {
         int sb = (int) (seed & 255L);
         for (int j = 0; j < J; j++) {
@@ -45,7 +50,7 @@ public class GlassDome {
                 float[] a = g[j][k];
                 float[] b = g[j + 1][k];
                 float[] c = g[j + 1][(k + 1) % K];
-                boolean radialOn = attached(j, k - 1, t, sb) || attached(j, k, t, sb);
+                boolean radialOn = (attached(j, k - 1, t, sb) || attached(j, k, t, sb)) && j < radialMax(k, sb);
                 boolean ringOn = attached(j, k, t, sb) || attached(j + 1, k, t, sb);
                 if (a[3] < phiReveal && radialOn) {
                     float f = Mth.clamp((phiReveal - a[3]) / Math.max(1e-4f, b[3] - a[3]), 0f, 1f);
@@ -57,14 +62,18 @@ public class GlassDome {
                     ribbon(vc, m, b, c, 2.8f, 0.12f * fade);
                     ribbon(vc, m, b, c, 0.7f, 0.95f * fade);
                 }
+                if (j >= 2 && c[3] <= phiReveal && attached(j, k, t, sb) && hash(j * 313 + k * 57 + sb) > 0.82f) {
+                    ribbon(vc, m, a, c, 2.8f, 0.10f * fade);
+                    ribbon(vc, m, a, c, 0.7f, 0.9f * fade);
+                }
             }
         }
     }
 
     // ---- placas que se soltam e caem ----
     private static float detachTime(int j, int k, int sb) {
-        if (j < 2 || j >= J) return Float.MAX_VALUE;
-        if (hash(j * 211 + k * 37 + sb) > 0.55f) return Float.MAX_VALUE;
+        if (j < 3 || j >= 11) return Float.MAX_VALUE;
+        if (hash(j * 211 + k * 37 + sb) > 0.25f) return Float.MAX_VALUE;
         float x = (float) Math.pow(j / (float) J, 1.5);
         return SkyRiftEntity.CRACK_TICKS * (0.30f + 0.85f * x) + hash(j * 7 + k * 131 + sb) * 50f;
     }
@@ -110,7 +119,7 @@ public class GlassDome {
     public static void shatterFill(VertexConsumer vc, Matrix4f m, float[][][] g, float t, float groundRel,
                              long seed, float[] sky, float fade) {
         int sb = (int) (seed & 255L);
-        for (int j = 2; j < J; j++) {
+        for (int j = 3; j < 11; j++) {
             for (int k = 0; k < K; k++) {
                 float td = detachTime(j, k, sb);
                 if (t < td) continue;
@@ -126,7 +135,7 @@ public class GlassDome {
     public static void shatterEdges(VertexConsumer vc, Matrix4f m, float[][][] g, float t, float groundRel,
                               long seed, float fade) {
         int sb = (int) (seed & 255L);
-        for (int j = 2; j < J; j++) {
+        for (int j = 3; j < 11; j++) {
             for (int k = 0; k < K; k++) {
                 float td = detachTime(j, k, sb);
                 if (t < td) continue;
@@ -186,7 +195,7 @@ public class GlassDome {
                 if (hash(j * 53 + k * 29 + sb) > 0.4f) continue;
                 float[] a = g[j][k], b = g[j][(k + 1) % K], c = g[j + 1][(k + 1) % K], d = g[j + 1][k];
                 if (c[3] > phiReveal || d[3] > phiReveal) continue;
-                quad(vc, m, sky[0] * 0.55f, sky[1] * 0.55f, sky[2] * 0.6f, 0.93f * fade,
+                quad(vc, m, 0.01f, 0.01f, 0.04f, 0.96f * fade,
                         a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
             }
         }
@@ -232,4 +241,4 @@ public class GlassDome {
                              float r, float g, float b, float a) {
         vc.vertex(m, x, y, z).color(r, g, b, a).endVertex();
     }
-          }
+             }
