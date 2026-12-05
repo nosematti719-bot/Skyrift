@@ -39,54 +39,59 @@ public class RiftParts {
         }
     }
 
-    // ================= braços mecânicos =================
+    // ================= braço mecânico gigante (placas de aço prateado) =================
     public static void mechArms(VertexConsumer vc, Matrix4f m, float t, float botY, float voidR,
                           float alpha, long seed, boolean glow) {
         if (alpha <= 0.01f || botY > -20f) return;
-        int arms = 4;
-        int n = Math.max(3, (int) Math.ceil(-botY / 60f));
-        float w0 = Math.max(2.2f, voidR * 0.12f);
-        for (int a = 0; a < arms; a++) {
-            float th = a * Mth.PI * 0.5f + 0.5f;
-            float cx = Mth.cos(th), cz = Mth.sin(th);
-            float px = -cz, pz = cx;
-            float rb = voidR * 0.3f;
-            float tipR = voidR * 0.9f + 6f;
-            float ph = a * 1.7f;
-            float[][] pts = new float[n + 1][3];
-            for (int i = 0; i <= n; i++) {
-                float s = i / (float) n;
-                float bulge = voidR * 0.9f * Mth.sin(s * Mth.PI) * (i % 2 == 0 ? 1f : 0.55f);
-                float rad = rb + (tipR - rb) * s + bulge;
-                float zig = voidR * 0.35f * Mth.sin(s * 5f + ph + t * 0.02f);
-                pts[i][0] = cx * rad + px * zig;
-                pts[i][1] = botY * s;
-                pts[i][2] = cz * rad + pz * zig;
+        float w0 = Math.max(5f, voidR * 0.28f);
+        float handLen = w0 * 4f;
+        float wy = Math.min(-10f, botY + handLen * 0.8f);
+        int n = Math.max(3, (int) Math.ceil(-wy / 90f));
+        float[][] pts = new float[n + 1][3];
+        for (int i = 0; i <= n; i++) {
+            float s = i / (float) n;
+            float bend = 4f * s * (1f - s);
+            pts[i][0] = voidR * 0.8f * bend * Mth.sin(s * 3.5f + 0.5f + t * 0.01f);
+            pts[i][1] = wy * s;
+            pts[i][2] = voidR * 0.5f * bend * Mth.cos(s * 2.7f + 1.0f + t * 0.008f);
+        }
+        for (int i = 0; i < n; i++) {
+            link(vc, m, pts[i], pts[i + 1], w0 * (1f - 0.2f * i / (float) n), i, t, alpha, glow);
+        }
+        for (int i = 0; i <= n; i++) {
+            float jw = w0 * (i == 0 ? 1.7f : 1.05f);
+            if (!glow) {
+                cube(vc, m, pts[i][0], pts[i][1], pts[i][2], jw, 0.13f, 0.14f, 0.17f, 0.98f * alpha);
+            } else {
+                float fl = 0.75f + 0.25f * Mth.sin(t * 0.3f + i);
+                cube(vc, m, pts[i][0], pts[i][1], pts[i][2], jw * 0.42f, 1f, 0.35f, 0.08f, 0.95f * alpha * fl);
+                cube(vc, m, pts[i][0], pts[i][1], pts[i][2], jw * 1.3f, 1f, 0.25f, 0.05f, 0.12f * alpha * fl);
             }
-            for (int i = 0; i < n; i++) {
-                link(vc, m, pts[i], pts[i + 1], w0 * (1f - 0.25f * i / (float) n), a * 13 + i, t, alpha, glow);
-            }
-            for (int i = 0; i <= n; i++) {
-                float jw = w0 * 0.75f;
-                if (!glow) {
-                    cube(vc, m, pts[i][0], pts[i][1], pts[i][2], jw, 0.16f, 0.17f, 0.20f, 0.98f * alpha);
-                } else {
-                    float fl = 0.75f + 0.25f * Mth.sin(t * 0.3f + i + a);
-                    cube(vc, m, pts[i][0], pts[i][1], pts[i][2], jw * 0.45f, 1f, 0.08f, 0.05f, 0.95f * alpha * fl);
-                    cube(vc, m, pts[i][0], pts[i][1], pts[i][2], jw * 1.4f, 1f, 0.05f, 0.03f, 0.12f * alpha * fl);
-                }
-            }
-            float[] tip = pts[n];
-            for (int k = 0; k < 3; k++) {
-                float ang = k * Mth.TWO_PI / 3f + t * 0.01f;
-                float dx = Mth.cos(ang) * 0.5f, dz = Mth.sin(ang) * 0.5f, dy = -1f;
-                float l = Mth.sqrt(dx * dx + dy * dy + dz * dz);
-                float[] end = {tip[0] + dx / l * 18f, tip[1] + dy / l * 18f, tip[2] + dz / l * 18f};
-                link(vc, m, tip, end, w0 * 0.35f, a * 31 + k, t, alpha, glow);
+        }
+        // mão: palma + 4 dedos articulados
+        float[] wrist = pts[n];
+        float[] palmEnd = {wrist[0], wrist[1] - handLen * 0.5f, wrist[2]};
+        link(vc, m, wrist, palmEnd, w0 * 0.9f, 40, t, alpha, glow);
+        for (int k = 0; k < 4; k++) {
+            float ang = k * Mth.PI * 0.5f + 0.4f + t * 0.01f;
+            float spread = 0.45f + 0.15f * Mth.sin(t * 0.05f + k);
+            float l1 = handLen * 0.6f, l2 = handLen * 0.5f;
+            float ca = Mth.cos(ang), sa = Mth.sin(ang);
+            float[] j1 = {palmEnd[0] + ca * spread * l1, palmEnd[1] - l1, palmEnd[2] + sa * spread * l1};
+            float[] j2 = {j1[0] - ca * spread * 0.5f * l2, j1[1] - l2, j1[2] - sa * spread * 0.5f * l2};
+            link(vc, m, palmEnd, j1, w0 * 0.28f, 50 + k, t, alpha, glow);
+            link(vc, m, j1, j2, w0 * 0.22f, 60 + k, t, alpha, glow);
+            if (!glow) {
+                cube(vc, m, j1[0], j1[1], j1[2], w0 * 0.3f, 0.13f, 0.14f, 0.17f, 0.98f * alpha);
+            } else {
+                float fl = 0.7f + 0.3f * Mth.sin(t * 0.35f + k * 2f);
+                cube(vc, m, j2[0], j2[1], j2[2], w0 * 0.22f, 1f, 0.3f, 0.06f, 0.95f * alpha * fl);
+                cube(vc, m, j2[0], j2[1], j2[2], w0 * 0.6f, 1f, 0.2f, 0.04f, 0.14f * alpha * fl);
             }
         }
     }
 
+    /** Segmento de aço: placas prateadas com costuras escuras, rebites e luzes alaranjadas. */
     private static void link(VertexConsumer vc, Matrix4f m, float[] p, float[] q, float w, int id,
                       float t, float alpha, boolean glow) {
         float dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
@@ -101,31 +106,43 @@ public class RiftParts {
         if (ul < 1e-4f) return;
         float[] u = {ux / ul, uy / ul, uz / ul};
         float[] v = {dy * u[2] - dz * u[1], dz * u[0] - dx * u[2], dx * u[1] - dy * u[0]};
-        if (!glow) {
-            float tone = 0.9f + 0.2f * hash(id * 97 + 5);
-            box(vc, m, p, q, u, v, w, w, 0.33f * tone, 0.35f * tone, 0.40f * tone, 0.98f * alpha);
-            box(vc, m, lerp3(p, q, 0f), lerp3(p, q, 0.08f), u, v, w * 1.14f, w * 1.14f, 0.15f, 0.16f, 0.19f, 0.98f * alpha);
-            box(vc, m, lerp3(p, q, 0.92f), lerp3(p, q, 1f), u, v, w * 1.14f, w * 1.14f, 0.15f, 0.16f, 0.19f, 0.98f * alpha);
-            float[] po = {p[0] + u[0] * w * 1.9f, p[1] + u[1] * w * 1.9f, p[2] + u[2] * w * 1.9f};
-            float[] qo = {q[0] + u[0] * w * 1.9f, q[1] + u[1] * w * 1.9f, q[2] + u[2] * w * 1.9f};
-            box(vc, m, lerp3(po, qo, 0.15f), lerp3(po, qo, 0.85f), u, v, w * 0.25f, w * 0.25f, 0.62f, 0.64f, 0.68f, 0.98f * alpha);
-        } else {
-            float fl = 0.75f + 0.25f * Mth.sin(t * 0.25f + id);
-            float[] a0 = lerp3(p, q, 0.12f), a1 = lerp3(p, q, 0.88f);
-            for (int side = -1; side <= 1; side += 2) {
-                float off = w * 1.03f * side;
-                float sw = w * 0.18f;
-                quad(vc, m, 1f, 0.10f, 0.08f, 0.9f * alpha * fl,
-                        a0[0] + v[0] * off + u[0] * sw, a0[1] + v[1] * off + u[1] * sw, a0[2] + v[2] * off + u[2] * sw,
-                        a0[0] + v[0] * off - u[0] * sw, a0[1] + v[1] * off - u[1] * sw, a0[2] + v[2] * off - u[2] * sw,
-                        a1[0] + v[0] * off - u[0] * sw, a1[1] + v[1] * off - u[1] * sw, a1[2] + v[2] * off - u[2] * sw,
-                        a1[0] + v[0] * off + u[0] * sw, a1[1] + v[1] * off + u[1] * sw, a1[2] + v[2] * off + u[2] * sw);
-                float sw2 = w * 0.5f;
-                quad(vc, m, 1f, 0.05f, 0.03f, 0.10f * alpha * fl,
-                        a0[0] + v[0] * off + u[0] * sw2, a0[1] + v[1] * off + u[1] * sw2, a0[2] + v[2] * off + u[2] * sw2,
-                        a0[0] + v[0] * off - u[0] * sw2, a0[1] + v[1] * off - u[1] * sw2, a0[2] + v[2] * off - u[2] * sw2,
-                        a1[0] + v[0] * off - u[0] * sw2, a1[1] + v[1] * off - u[1] * sw2, a1[2] + v[2] * off - u[2] * sw2,
-                        a1[0] + v[0] * off + u[0] * sw2, a1[1] + v[1] * off + u[1] * sw2, a1[2] + v[2] * off + u[2] * sw2);
+        int np = Math.max(2, (int) (len / (w * 2.4f)));
+        for (int i = 0; i < np; i++) {
+            float f0 = i / (float) np + 0.012f, f1 = (i + 1) / (float) np - 0.012f;
+            float ww = w * (i % 2 == 0 ? 1.0f : 1.07f);
+            if (!glow) {
+                float tone = 0.78f + 0.2f * hash(id * 131 + i * 17);
+                box(vc, m, lerp3(p, q, f0), lerp3(p, q, f1), u, v, ww, ww,
+                        0.66f * tone, 0.69f * tone, 0.74f * tone, 0.98f * alpha);
+                box(vc, m, lerp3(p, q, f1), lerp3(p, q, f1 + 0.024f), u, v, w * 1.12f, w * 1.12f,
+                        0.12f, 0.13f, 0.16f, 0.98f * alpha);
+                float[] pc = lerp3(p, q, f0 + 0.04f);
+                for (int c = 0; c < 4; c++) {
+                    float su = (c & 1) == 0 ? 1f : -1f, sv = (c & 2) == 0 ? 1f : -1f;
+                    cube(vc, m,
+                            pc[0] + (u[0] * su + v[0] * sv) * ww * 0.98f,
+                            pc[1] + (u[1] * su + v[1] * sv) * ww * 0.98f,
+                            pc[2] + (u[2] * su + v[2] * sv) * ww * 0.98f,
+                            w * 0.07f, 0.85f, 0.87f, 0.90f, 0.98f * alpha);
+                }
+            } else {
+                float fl = 0.75f + 0.25f * Mth.sin(t * 0.25f + id + i);
+                float[] a0 = lerp3(p, q, f0 + 0.15f / np), a1 = lerp3(p, q, f1 - 0.15f / np);
+                for (int side = -1; side <= 1; side += 2) {
+                    float off = ww * 1.03f * side;
+                    float sw = w * 0.16f;
+                    quad(vc, m, 1f, 0.38f, 0.10f, 0.9f * alpha * fl,
+                            a0[0] + v[0] * off + u[0] * sw, a0[1] + v[1] * off + u[1] * sw, a0[2] + v[2] * off + u[2] * sw,
+                            a0[0] + v[0] * off - u[0] * sw, a0[1] + v[1] * off - u[1] * sw, a0[2] + v[2] * off - u[2] * sw,
+                            a1[0] + v[0] * off - u[0] * sw, a1[1] + v[1] * off - u[1] * sw, a1[2] + v[2] * off - u[2] * sw,
+                            a1[0] + v[0] * off + u[0] * sw, a1[1] + v[1] * off + u[1] * sw, a1[2] + v[2] * off + u[2] * sw);
+                    float sw2 = w * 0.45f;
+                    quad(vc, m, 1f, 0.25f, 0.05f, 0.09f * alpha * fl,
+                            a0[0] + v[0] * off + u[0] * sw2, a0[1] + v[1] * off + u[1] * sw2, a0[2] + v[2] * off + u[2] * sw2,
+                            a0[0] + v[0] * off - u[0] * sw2, a0[1] + v[1] * off - u[1] * sw2, a0[2] + v[2] * off - u[2] * sw2,
+                            a1[0] + v[0] * off - u[0] * sw2, a1[1] + v[1] * off - u[1] * sw2, a1[2] + v[2] * off - u[2] * sw2,
+                            a1[0] + v[0] * off + u[0] * sw2, a1[1] + v[1] * off + u[1] * sw2, a1[2] + v[2] * off + u[2] * sw2);
+                }
             }
         }
     }
@@ -226,4 +243,4 @@ public class RiftParts {
                              float r, float g, float b, float a) {
         vc.vertex(m, x, y, z).color(r, g, b, a).endVertex();
     }
-    }
+        }
