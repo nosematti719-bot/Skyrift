@@ -80,7 +80,7 @@ public class SkyRiftEntity extends Entity {
                     Mth.floor(getX()), Mth.floor(getZ())));
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.WITHER_SPAWN, SoundSource.HOSTILE, 8f, 0.5f);
         }
-        if (t < CRACK_TICKS && t % 6 == 0) {
+        if (t < CRACK_TICKS + 60 && t % 3 == 0) {
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.GLASS_BREAK, SoundSource.AMBIENT,
                     8f, 0.4f + random.nextFloat() * 0.4f);
         }
@@ -215,4 +215,4 @@ public class SkyRiftEntity extends Entity {
     public boolean shouldRenderAtSqrDistance(double d) {
         return true;
     }
-}
+            }
