@@ -2,6 +2,7 @@ package com.skyrift;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -18,7 +19,7 @@ import java.util.Random;
 public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
     // true = raio branco (versão antiga)
     private static final boolean WHITE_BEAM = false;
-    // true = braços mecânicos com luzes vermelhas; false = tentáculo
+    // true = braço mecânico gigante com luzes; false = tentáculo
     private static final boolean MECH = true;
 
     public SkyRiftRenderer(EntityRendererProvider.Context ctx) {
@@ -55,11 +56,40 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
             sky = new float[]{(float) c.x, (float) c.y, (float) c.z};
         }
 
-        float[][][] g = GlassDome.grid(seed);
+        // esfera de vidro centrada na câmera: cobre o céu todo, com o buraco na direção da fenda
+        Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        Vec3 ep = e.position();
+        float cxl = (float) (cam.x - ep.x), cyl = (float) (cam.y - ep.y), czl = (float) (cam.z - ep.z);
+        float dr = Mth.sqrt(cxl * cxl + cyl * cyl + czl * czl);
+        float dxn = 0f, dyn = 1f, dzn = 0f;
+        if (dr > 1e-3f) {
+            dxn = -cxl / dr;
+            dyn = -cyl / dr;
+            dzn = -czl / dr;
+        }
+        float e1x = -dzn, e1y = 0f, e1z = dxn;
+        float l1 = Mth.sqrt(e1x * e1x + e1z * e1z);
+        if (l1 < 1e-3f) {
+            e1x = 1f;
+            e1z = 0f;
+        } else {
+            e1x /= l1;
+            e1z /= l1;
+        }
+        float e2x = dyn * e1z - dzn * e1y, e2y = dzn * e1x - dxn * e1z, e2z = dxn * e1y - dyn * e1x;
+        float rs = 350f;
+        float sc = rs / Math.max(80f, dr);
+        Matrix4f mh = new Matrix4f(m).mul(new Matrix4f(
+                e1x * sc, e1y * sc, e1z * sc, 0f,
+                dxn * sc, dyn * sc, dzn * sc, 0f,
+                e2x * sc, e2y * sc, e2z * sc, 0f,
+                cxl + dxn * rs, cyl + dyn * rs, czl + dzn * rs, 1f));
+        float[][][] g = GlassDome.grid(seed, new float[]{cxl, cyl, czl}, new float[]{dxn, dyn, dzn},
+                new float[]{e1x, e1y, e1z}, new float[]{e2x, e2y, e2z}, rs);
         float phiReveal = GlassDome.PHI_MAX * crack;
         float[] rr = raggedRadii(seed, voidR, 22);
 
-        // olho: aparece fechado, abre, e some quando os braços saem
+        // olho: aparece fechado, abre, e some quando o braço sai
         float eyeAppear = Mth.clamp((crack - 0.25f) / 0.15f, 0f, 1f);
         float eyeOut = beamOn ? 1f - Mth.clamp((t - SkyRiftEntity.CRACK_TICKS) / 12f, 0f, 1f) : 1f;
         float open = Mth.clamp((crack - 0.4f) / 0.25f, 0f, 1f);
@@ -68,12 +98,12 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
         // ---------- passada escura ----------
         VertexConsumer dark = buf.getBuffer(RenderType.debugQuads());
         GlassDome.brokenPanes(dark, m, g, phiReveal, fade, seed, sky, t);
-        voidDisc(dark, m, -0.03f, rr, 0.01f, 0.01f, 0.03f, 0.97f * fade);
-        if (eyeA > 0.01f) RiftParts.eye(dark, m, voidR * 0.5f, open, eyeA, MECH);
+        voidDisc(dark, mh, -0.03f, rr, 0.01f, 0.01f, 0.03f, 0.97f * fade);
+        if (eyeA > 0.01f) RiftParts.eye(dark, mh, voidR * 0.5f, open, eyeA, MECH);
         if (beamOn && !WHITE_BEAM) {
             float botY = (float) (e.frontY(t) - e.getY());
             float tFade = 1f - Mth.clamp((t - SkyRiftEntity.CRACK_TICKS - SkyRiftEntity.BEAM_TICKS) / 25f, 0f, 1f);
-            if (MECH) RiftParts.mechArms(dark, m, t, botY, voidR, tFade * fade, seed, false);
+            if (MECH) MechArm.draw(dark, m, t, botY, voidR, tFade * fade, false, cxl, cyl, czl);
             else RiftParts.tentacle(dark, m, t, botY, R * 0.6f, tFade, seed);
         }
         GlassDome.shatterFill(dark, m, g, t, groundRel, seed, sky, fade);
@@ -83,11 +113,11 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
         GlassDome.panes(glow, m, g, phiReveal, fade, seed, t);
         GlassDome.web(glow, m, g, phiReveal, fade, seed, t);
         float redMix = (MECH && beamOn) ? Mth.clamp((t - SkyRiftEntity.CRACK_TICKS) / 20f, 0f, 1f) : 0f;
-        raggedRing(glow, m, rr, fade, redMix);
+        raggedRing(glow, mh, rr, fade, redMix);
         if (beamOn && !WHITE_BEAM && MECH) {
             float botY2 = (float) (e.frontY(t) - e.getY());
             float tFade2 = 1f - Mth.clamp((t - SkyRiftEntity.CRACK_TICKS - SkyRiftEntity.BEAM_TICKS) / 25f, 0f, 1f);
-            RiftParts.mechArms(glow, m, t, botY2, voidR, tFade2 * fade, seed, true);
+            MechArm.draw(glow, m, t, botY2, voidR, tFade2 * fade, true, cxl, cyl, czl);
         }
         GlassDome.shatterEdges(glow, m, g, t, groundRel, seed, fade);
 
@@ -169,4 +199,4 @@ public class SkyRiftRenderer extends EntityRenderer<SkyRiftEntity> {
                       float r, float g, float b, float a) {
         vc.vertex(m, x, y, z).color(r, g, b, a).endVertex();
     }
-}
+             }
